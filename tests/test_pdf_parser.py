@@ -24,14 +24,3 @@ def test_extract_full_text_returns_non_empty_string() -> None:
 
     assert isinstance(full_text, str)
     assert len(full_text.strip()) > 0
-
-
-if __name__ == "__main__":
-    pages = extract_pdf_pages(str(SAMPLE_PDF))
-    full_text = extract_full_text(str(SAMPLE_PDF))
-
-    print(f"Pages extraites: {len(pages)}")
-    print(f"Longueur texte total: {len(full_text)} caracteres")
-    if pages:
-        print("Apercu premiere page:")
-        print(pages[0]["text"][:300])
