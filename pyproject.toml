@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=65.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-student-assistant"
+version = "0.1.0"
+description = "RAG-based PDF assistant for students"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Asma El Mouhsine", email = "asma.elmouhsine@outlook.com"}
+]
+dependencies = [
+    "langchain>=0.0.300",
+    "chromadb>=0.3.0",
+    "pypdf>=3.0.0",
+    "sentence-transformers>=2.2.0",
+    "openai>=0.27.0",
+    "streamlit>=1.20.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "black>=23.0.0",
+    "flake8>=6.0.0",
+    "isort>=5.12.0",
+]
+
+[tool.black]
+line-length = 100
+target-version = ['py310']
+
+[tool.isort]
+profile = "black"
+line_length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
