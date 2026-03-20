@@ -3,9 +3,12 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
 
+from app.chunker import chunk_text_by_words
+from app.llm_handler import generate_answer_ollama
+from app.pdf_parser import extract_full_text
 from app.pipeline import answer_question_from_pdf
+from app.retriever import create_retrieval_index, retrieve_top_chunks
 
 
 def parse_args() -> Namespace:
@@ -13,6 +16,7 @@ def parse_args() -> Namespace:
     parser.add_argument("--pdf", required=True, help="Chemin vers le fichier PDF")
     parser.add_argument("--question", required=True, help="Question utilisateur")
     parser.add_argument("--top-k", type=int, default=3, help="Nombre de sources a recuperer")
+    parser.add_argument("--model", default="llama3.2", help="Modele Ollama a utiliser")
     return parser.parse_args()
 
 

@@ -1,5 +1,10 @@
 from typing import Any
 
+try:
+    import ollama
+except ImportError:
+    ollama = None
+
 SYSTEM_PROMPT = (
     "Tu es un assistant pedagogue. "
     "Reponds uniquement avec les informations du contexte fourni. "
@@ -68,3 +73,32 @@ def generate_answer(
     )
 
     return response.choices[0].message.content.strip()
+
+
+def generate_answer_ollama(
+    question: str,
+    retrieved_chunks: list[dict],
+    model_name: str = "llama3.2",
+) -> str:
+    """
+    Genere une reponse LLM via Ollama (local, gratuit).
+    """
+    if not ollama:
+        return "Erreur: librairie ollama non installee. Fais: pip install ollama"
+
+    if not question.strip():
+        return "Question vide."
+
+    user_prompt = build_user_prompt(question, retrieved_chunks)
+
+    try:
+        response = ollama.chat(
+            model=model_name,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        return response["message"]["content"].strip()
+    except Exception as e:
+        return f"Erreur Ollama: {str(e)}. Verifie que Ollama est lance (ollama serve)"
