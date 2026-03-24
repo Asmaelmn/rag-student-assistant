@@ -42,6 +42,12 @@ def parse_args() -> Namespace:
         default=CONFIG.overlap,
         help="Overlap entre chunks",
     )
+    parser.add_argument(
+        "--retrieval-mode",
+        choices=["langchain-chroma", "custom"],
+        default=("langchain-chroma" if CONFIG.use_langchain_chroma else "custom"),
+        help="Choix du retriever",
+    )
     return parser.parse_args()
 
 
@@ -73,6 +79,7 @@ def run_cli() -> None:
         chunk_size=args.chunk_size,
         overlap=args.overlap,
         top_k=args.top_k,
+        use_langchain_chroma=(args.retrieval_mode == "langchain-chroma"),
     )
 
     print("\n=== Reponse ===")

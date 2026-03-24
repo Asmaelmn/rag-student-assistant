@@ -98,6 +98,17 @@ with st.sidebar:
         f"top_k={CONFIG.top_k} | "
         f"chunk={CONFIG.chunk_size}/{CONFIG.overlap}"
     )
+    st.caption(
+        "Retrieval: "
+        + ("LangChain + Chroma" if CONFIG.use_langchain_chroma else "Custom cosine retriever")
+    )
+    retrieval_mode_label = st.radio(
+        "Mode de retrieval",
+        options=["LangChain + Chroma", "Custom cosine retriever"],
+        index=0 if CONFIG.use_langchain_chroma else 1,
+        horizontal=False,
+    )
+    use_langchain_chroma = retrieval_mode_label == "LangChain + Chroma"
 
 # Section d'entrée
 st.markdown("### 📝 Saisie")
@@ -151,6 +162,7 @@ if uploaded_file and question:
                 chunk_size=CONFIG.chunk_size,
                 overlap=CONFIG.overlap,
                 top_k=CONFIG.top_k,
+                use_langchain_chroma=use_langchain_chroma,
             )
 
         answer = result.get("answer", "")

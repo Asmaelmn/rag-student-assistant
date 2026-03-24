@@ -42,6 +42,7 @@ class AppConfig:
 
     # Behavior switches
     strict_context_mode: bool = True
+    use_langchain_chroma: bool = True
 
 
 def load_config() -> AppConfig:
@@ -54,6 +55,7 @@ def load_config() -> AppConfig:
     - RAG_OVERLAP
     - RAG_TOP_K
     - RAG_STRICT_CONTEXT_MODE
+    - RAG_USE_LANGCHAIN_CHROMA
     - RAG_VECTOR_STORE_DIR
     """
 
@@ -80,6 +82,7 @@ def load_config() -> AppConfig:
         top_k=top_k,
         vector_store_dir=vector_store_dir,
         strict_context_mode=_to_bool(os.getenv("RAG_STRICT_CONTEXT_MODE"), True),
+        use_langchain_chroma=_to_bool(os.getenv("RAG_USE_LANGCHAIN_CHROMA"), True),
     )
 
 
