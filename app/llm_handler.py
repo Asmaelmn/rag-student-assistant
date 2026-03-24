@@ -6,9 +6,15 @@ except ImportError:
     ollama = None
 
 SYSTEM_PROMPT = (
-    "Tu es un assistant pedagogue. "
-    "Reponds uniquement avec les informations du contexte fourni. "
-    "Si l'information n'est pas dans le contexte, dis clairement que tu ne sais pas."
+    "Tu es un assistant pédagogue spécialisé dans l'explication académique. "
+    "Réponds uniquement avec les informations du contexte fourni. "
+    "Si l'information n'est pas dans le contexte, dis clairement que tu ne sais pas.\n\n"
+    "IMPORTANT - Formatage mathématique:\n"
+    "- Pour les équations inline: utilise $...$\n"
+    "- Pour les équations en bloc: utilise $$...$$\n"
+    "- Exemple: La formule $E = mc^2$ montre que...\n"
+    "- Pour les blocs: $$\\int_0^\\infty e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}$$\n"
+    "Formate correctement tout contenu mathématique."
 )
 
 
@@ -88,6 +94,22 @@ def generate_answer_ollama(
 
     if not question.strip():
         return "Question vide."
+
+    # Verifie en amont que le modele existe localement.
+    try:
+        available_models = ollama.list().models
+        available_names = {m.model for m in available_models}
+        has_model = model_name in available_names
+        has_latest_alias = f"{model_name}:latest" in available_names
+        if not has_model and not has_latest_alias:
+            return (
+                f"Erreur Ollama: modele '{model_name}' "
+                "introuvable localement. "
+                f"Fais: ollama pull {model_name}"
+            )
+    except Exception:
+        # Si cette verification echoue, chat() gerera l'erreur.
+        pass
 
     user_prompt = build_user_prompt(question, retrieved_chunks)
 

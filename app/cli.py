@@ -1,4 +1,3 @@
-import os
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
@@ -7,7 +6,6 @@ from dotenv import load_dotenv
 from app.chunker import chunk_text_by_words
 from app.llm_handler import generate_answer_ollama
 from app.pdf_parser import extract_full_text
-from app.pipeline import answer_question_from_pdf
 from app.retriever import create_retrieval_index, retrieve_top_chunks
 
 
@@ -33,19 +31,26 @@ def run_cli() -> None:
         print("Erreur: --top-k doit etre > 0")
         return
 
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        print("Erreur: OPENAI_API_KEY manquante dans .env")
+    text = extract_full_text(str(pdf_path))
+    if not text.strip():
+        print("Erreur: le document est vide ou illisible")
         return
 
-    client = OpenAI(api_key=api_key)
+    chunks = chunk_text_by_words(text, chunk_size=120, overlap=20)
+    index = create_retrieval_index(chunks)
+    retrieved = retrieve_top_chunks(args.question, index, top_k=args.top_k)
 
-    result = answer_question_from_pdf(
-        pdf_path=str(pdf_path),
+    answer = generate_answer_ollama(
         question=args.question,
-        llm_client=client,
-        top_k=args.top_k,
+        retrieved_chunks=retrieved,
+        model_name=args.model,
     )
+
+    result = {
+        "answer": answer,
+        "sources": retrieved,
+        "stats": {"chunks": len(chunks), "retrieved": len(retrieved)},
+    }
 
     print("\n=== Reponse ===")
     print(result.get("answer", ""))
