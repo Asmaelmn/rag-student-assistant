@@ -4,7 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from app.config import CONFIG
-from app.pipeline import answer_question_from_pdf_ollama
+from app.pipeline import answer_question_from_pdfs_ollama
 
 # Configuration de la page
 st.set_page_config(
@@ -109,6 +109,30 @@ with st.sidebar:
         horizontal=False,
     )
     use_langchain_chroma = retrieval_mode_label == "LangChain + Chroma"
+    selected_model = st.text_input(
+        "Modele Ollama (chat)",
+        value=CONFIG.ollama_chat_model,
+    )
+    selected_top_k = st.slider(
+        "top_k",
+        min_value=1,
+        max_value=10,
+        value=CONFIG.top_k,
+    )
+    selected_chunk_size = st.slider(
+        "chunk_size",
+        min_value=40,
+        max_value=500,
+        value=CONFIG.chunk_size,
+        step=10,
+    )
+    selected_overlap = st.slider(
+        "overlap",
+        min_value=0,
+        max_value=max(1, selected_chunk_size - 1),
+        value=min(CONFIG.overlap, max(0, selected_chunk_size - 1)),
+        step=1,
+    )
 
 # Section d'entrée
 st.markdown("### 📝 Saisie")
@@ -116,10 +140,21 @@ col1, col2 = st.columns([1, 2], gap="medium")
 
 with col1:
     st.markdown("**📤 Fichier PDF**")
-    uploaded_file = st.file_uploader(
-        "Déposez un PDF",
+    uploaded_files = st.file_uploader(
+        "Déposez un ou plusieurs PDF",
         type="pdf",
+        accept_multiple_files=True,
         label_visibility="collapsed",
+    )
+
+selected_document_names: list[str] = []
+if uploaded_files:
+    all_document_names = [f.name for f in uploaded_files]
+    selected_document_names = st.multiselect(
+        "Documents à interroger",
+        options=all_document_names,
+        default=all_document_names,
+        help=("Tu peux cibler seulement certains PDF " "pour la question courante."),
     )
 
 with col2:
@@ -133,10 +168,25 @@ with col2:
 st.divider()
 
 # Traitement
-if uploaded_file and question:
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-        tmp.write(uploaded_file.read())
-        tmp_path = tmp.name
+if uploaded_files and question:
+    filtered_files = [
+        f
+        for f in uploaded_files
+        if not selected_document_names or f.name in selected_document_names
+    ]
+
+    if not filtered_files:
+        st.warning("Sélectionne au moins un document à interroger.")
+        st.stop()
+
+    temp_paths: list[str] = []
+    temp_doc_names: list[str] = []
+
+    for file in filtered_files:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            tmp.write(file.read())
+            temp_paths.append(tmp.name)
+            temp_doc_names.append(file.name)
 
     try:
         # Barre de progression visuelles
@@ -155,13 +205,14 @@ if uploaded_file and question:
 
         # Extraction PDF
         with st.spinner("📖 Extraction + indexation + recherche + IA..."):
-            result = answer_question_from_pdf_ollama(
-                pdf_path=tmp_path,
+            result = answer_question_from_pdfs_ollama(
+                pdf_paths=temp_paths,
                 question=question,
-                model_name=CONFIG.ollama_chat_model,
-                chunk_size=CONFIG.chunk_size,
-                overlap=CONFIG.overlap,
-                top_k=CONFIG.top_k,
+                model_name=selected_model,
+                document_names=temp_doc_names,
+                chunk_size=selected_chunk_size,
+                overlap=selected_overlap,
+                top_k=selected_top_k,
                 use_langchain_chroma=use_langchain_chroma,
             )
 
@@ -204,9 +255,14 @@ if uploaded_file and question:
                 for idx, (col, source) in enumerate(zip(cols, retrieved)):
                     with col:
                         score = source.get("score", 0.0)
+                        document_name = source.get(
+                            "document",
+                            "Document inconnu",
+                        )
                         chunk_preview = source.get("chunk", "")[:100]
                         st.markdown(
                             f"**Source {idx + 1}**  \n"
+                            f"Document: {document_name}  \n"
                             f'<span class="source-score">'
                             f"Score: {score:.1%}</span>  \n"
                             f"_{chunk_preview}..._",
@@ -223,9 +279,9 @@ if uploaded_file and question:
             stat_col1, stat_col2, stat_col3 = st.columns(3)
 
             with stat_col1:
-                st.metric("📑 Chunks indexés", stats.get("chunks", 0))
+                st.metric("📄 Documents", stats.get("documents", 0))
             with stat_col2:
-                st.metric("🎯 Sources récupérées", stats.get("retrieved", 0))
+                st.metric("📑 Chunks indexés", stats.get("chunks", 0))
             with stat_col3:
                 avg_score = (
                     sum(s.get("score", 0) for s in retrieved) / len(retrieved) if retrieved else 0
@@ -237,8 +293,9 @@ if uploaded_file and question:
     except Exception as e:
         st.error(f"❌ Erreur: {str(e)}")
     finally:
-        Path(tmp_path).unlink(missing_ok=True)
+        for tmp_path in temp_paths:
+            Path(tmp_path).unlink(missing_ok=True)
 else:
     # Message quand rien n'est chargé
-    if not uploaded_file and not question:
+    if not uploaded_files and not question:
         st.info("👈 Commencez par télécharger un PDF et poser une question!")
