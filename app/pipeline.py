@@ -35,7 +35,12 @@ def answer_question_from_pdf(
         }
 
     index = create_retrieval_index(chunks, model=embedding_model)
-    retrieved = retrieve_top_chunks(question, index, top_k=top_k, model=embedding_model)
+    retrieved = retrieve_top_chunks(
+        question,
+        index,
+        top_k=top_k,
+        model=embedding_model,
+    )
 
     answer = generate_answer(
         question=question,

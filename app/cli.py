@@ -9,8 +9,16 @@ from app.pipeline import answer_question_from_pdf_ollama
 
 def parse_args() -> Namespace:
     parser = ArgumentParser(description="RAG Student Assistant CLI")
-    parser.add_argument("--pdf", required=True, help="Chemin vers le fichier PDF")
-    parser.add_argument("--question", required=True, help="Question utilisateur")
+    parser.add_argument(
+        "--pdf",
+        required=True,
+        help="Chemin vers le fichier PDF",
+    )
+    parser.add_argument(
+        "--question",
+        required=True,
+        help="Question utilisateur",
+    )
     parser.add_argument(
         "--top-k",
         type=int,
