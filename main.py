@@ -3,13 +3,15 @@ from pathlib import Path
 
 import streamlit as st
 
-from app.chunker import chunk_text_by_words
-from app.llm_handler import generate_answer_ollama
-from app.pdf_parser import extract_full_text
-from app.retriever import create_retrieval_index, retrieve_top_chunks
+from app.config import CONFIG
+from app.pipeline import answer_question_from_pdf_ollama
 
 # Configuration de la page
-st.set_page_config(page_title="📚 RAG Assistant", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(
+    page_title="📚 RAG Assistant",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 # CSS personnalisé pour améliorer l'esthétique
 st.markdown(
@@ -65,7 +67,10 @@ st.markdown(
 # En-tête principal
 col1, col2, col3 = st.columns([1, 2, 1])
 with col2:
-    st.markdown('<div class="main-header">📚 RAG Student Assistant</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="main-header">📚 RAG Student Assistant</div>',
+        unsafe_allow_html=True,
+    )
     st.markdown(
         '<div class="subtitle">💡 Posez des questions sur vos PDF '
         "avec augmentation par récupération</div>",
@@ -88,6 +93,11 @@ with st.sidebar:
     )
     st.divider()
     st.markdown("**À propos :** Assistant IA local alimenté par Ollama")
+    st.caption(
+        f"Modele: {CONFIG.ollama_chat_model} | "
+        f"top_k={CONFIG.top_k} | "
+        f"chunk={CONFIG.chunk_size}/{CONFIG.overlap}"
+    )
 
 # Section d'entrée
 st.markdown("### 📝 Saisie")
@@ -95,7 +105,11 @@ col1, col2 = st.columns([1, 2], gap="medium")
 
 with col1:
     st.markdown("**📤 Fichier PDF**")
-    uploaded_file = st.file_uploader("Déposez un PDF", type="pdf", label_visibility="collapsed")
+    uploaded_file = st.file_uploader(
+        "Déposez un PDF",
+        type="pdf",
+        label_visibility="collapsed",
+    )
 
 with col2:
     st.markdown("**🎯 Votre question**")
@@ -129,33 +143,29 @@ if uploaded_file and question:
                 st.markdown("🔄 **IA**")
 
         # Extraction PDF
-        with st.spinner("📖 Extraction du PDF..."):
-            text = extract_full_text(tmp_path)
+        with st.spinner("📖 Extraction + indexation + recherche + IA..."):
+            result = answer_question_from_pdf_ollama(
+                pdf_path=tmp_path,
+                question=question,
+                model_name=CONFIG.ollama_chat_model,
+                chunk_size=CONFIG.chunk_size,
+                overlap=CONFIG.overlap,
+                top_k=CONFIG.top_k,
+            )
 
-        if not text.strip():
-            st.error("❌ Le PDF est vide ou illisible.")
+        answer = result.get("answer", "")
+        retrieved = result.get("sources", [])
+        stats = result.get("stats", {"chunks": 0, "retrieved": 0})
+
+        # Mise à jour statut
+        col_status[0].markdown("✅ **PDF**")
+        col_status[1].markdown("✅ **Indexation**")
+        col_status[2].markdown("✅ **Recherche**")
+        col_status[3].markdown("✅ **IA**")
+
+        if not retrieved and "vide" in answer.lower():
+            st.error(f"❌ {answer}")
         else:
-            # Mise à jour statut
-            col_status[0].markdown("✅ **PDF**")
-
-            # Chunking et indexation
-            with st.spinner("📚 Indexation en cours..."):
-                chunks = chunk_text_by_words(text, chunk_size=120, overlap=20)
-                index = create_retrieval_index(chunks)
-
-            col_status[1].markdown("✅ **Indexation**")
-
-            # Retrieval
-            with st.spinner("🔍 Recherche des sources pertinentes..."):
-                retrieved = retrieve_top_chunks(question, index, top_k=3)
-
-            col_status[2].markdown("✅ **Recherche**")
-
-            # Génération de réponse
-            with st.spinner("🧠 Génération de la réponse IA..."):
-                answer = generate_answer_ollama(question, retrieved, model_name="llama3.2")
-
-            col_status[3].markdown("✅ **IA**")
 
             st.divider()
 
@@ -167,7 +177,7 @@ if uploaded_file and question:
 
             # Conteneur pour la réponse avec support LaTeX/mathématiques
             with st.container():
-                st.markdown(f'<div class="answer-box">', unsafe_allow_html=True)
+                st.markdown('<div class="answer-box">', unsafe_allow_html=True)
                 # Afficher la réponse en Markdown pour supporter:
                 # - LaTeX inline: $equation$
                 # - LaTeX bloc: $$equation$$
@@ -201,9 +211,9 @@ if uploaded_file and question:
             stat_col1, stat_col2, stat_col3 = st.columns(3)
 
             with stat_col1:
-                st.metric("📑 Chunks indexés", len(chunks))
+                st.metric("📑 Chunks indexés", stats.get("chunks", 0))
             with stat_col2:
-                st.metric("🎯 Sources récupérées", len(retrieved))
+                st.metric("🎯 Sources récupérées", stats.get("retrieved", 0))
             with stat_col3:
                 avg_score = (
                     sum(s.get("score", 0) for s in retrieved) / len(retrieved) if retrieved else 0

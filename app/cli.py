@@ -3,18 +3,37 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app.chunker import chunk_text_by_words
-from app.llm_handler import generate_answer_ollama
-from app.pdf_parser import extract_full_text
-from app.retriever import create_retrieval_index, retrieve_top_chunks
+from app.config import CONFIG
+from app.pipeline import answer_question_from_pdf_ollama
 
 
 def parse_args() -> Namespace:
     parser = ArgumentParser(description="RAG Student Assistant CLI")
     parser.add_argument("--pdf", required=True, help="Chemin vers le fichier PDF")
     parser.add_argument("--question", required=True, help="Question utilisateur")
-    parser.add_argument("--top-k", type=int, default=3, help="Nombre de sources a recuperer")
-    parser.add_argument("--model", default="llama3.2", help="Modele Ollama a utiliser")
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=CONFIG.top_k,
+        help="Nombre de sources a recuperer",
+    )
+    parser.add_argument(
+        "--model",
+        default=CONFIG.ollama_chat_model,
+        help="Modele Ollama a utiliser",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=CONFIG.chunk_size,
+        help="Taille des chunks",
+    )
+    parser.add_argument(
+        "--overlap",
+        type=int,
+        default=CONFIG.overlap,
+        help="Overlap entre chunks",
+    )
     return parser.parse_args()
 
 
@@ -31,26 +50,22 @@ def run_cli() -> None:
         print("Erreur: --top-k doit etre > 0")
         return
 
-    text = extract_full_text(str(pdf_path))
-    if not text.strip():
-        print("Erreur: le document est vide ou illisible")
+    if args.chunk_size <= 0:
+        print("Erreur: --chunk-size doit etre > 0")
         return
 
-    chunks = chunk_text_by_words(text, chunk_size=120, overlap=20)
-    index = create_retrieval_index(chunks)
-    retrieved = retrieve_top_chunks(args.question, index, top_k=args.top_k)
+    if args.overlap < 0 or args.overlap >= args.chunk_size:
+        print("Erreur: --overlap doit etre >= 0 et strictement < --chunk-size")
+        return
 
-    answer = generate_answer_ollama(
+    result = answer_question_from_pdf_ollama(
+        pdf_path=str(pdf_path),
         question=args.question,
-        retrieved_chunks=retrieved,
         model_name=args.model,
+        chunk_size=args.chunk_size,
+        overlap=args.overlap,
+        top_k=args.top_k,
     )
-
-    result = {
-        "answer": answer,
-        "sources": retrieved,
-        "stats": {"chunks": len(chunks), "retrieved": len(retrieved)},
-    }
 
     print("\n=== Reponse ===")
     print(result.get("answer", ""))
