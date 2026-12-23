@@ -1,3 +1,5 @@
+"""Command-line interface: ask one question about one PDF."""
+
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 

@@ -1,11 +1,13 @@
+"""Extract text from PDF files."""
+
 from pypdf import PdfReader
 
 
 def extract_pdf_pages(pdf_path: str) -> list[dict]:
     """
-    Extrait le texte d'un PDF page par page.
+    Extract the text of a PDF, page by page.
 
-    Retourne une liste de dictionnaires:
+    Returns a list of dictionaries:
     [
         {"page": 1, "text": "..."},
         {"page": 2, "text": "..."},
@@ -24,7 +26,7 @@ def extract_pdf_pages(pdf_path: str) -> list[dict]:
 
 def extract_full_text(pdf_path: str) -> str:
     """
-    Concatène le texte de toutes les pages en une seule chaîne.
+    Join the text of all pages into a single string.
     """
     pages = extract_pdf_pages(pdf_path)
     return "\n".join(p["text"] for p in pages if p["text"])

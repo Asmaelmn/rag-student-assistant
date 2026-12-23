@@ -1,31 +1,36 @@
-from sentence_transformers import SentenceTransformer
+"""Sentence embeddings used by the custom (non-Chroma) retriever."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
 def load_embedding_model(model_name: str = DEFAULT_EMBEDDING_MODEL) -> SentenceTransformer:
+    """Load the embedding model.
+
+    The import is local because sentence-transformers pulls in PyTorch, which is
+    slow to load and unnecessary when the Chroma retriever is used.
     """
-    Charge et retourne le modele d'embeddings.
-    """
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(model_name)
 
 
 def embed_text(text: str, model: SentenceTransformer | None = None) -> list[float]:
-    """
-    Encode un texte unique en vecteur.
-    """
+    """Encode a single text as a normalized vector."""
     active_model = model or load_embedding_model()
-    vector = active_model.encode(text, normalize_embeddings=True)
-    return vector.tolist()
+    return active_model.encode(text, normalize_embeddings=True).tolist()
 
 
 def embed_chunks(chunks: list[str], model: SentenceTransformer | None = None) -> list[list[float]]:
-    """
-    Encode une liste de chunks en liste de vecteurs.
-    """
+    """Encode a list of chunks as normalized vectors."""
     if not chunks:
         return []
 
     active_model = model or load_embedding_model()
-    vectors = active_model.encode(chunks, normalize_embeddings=True)
-    return vectors.tolist()
+    return active_model.encode(chunks, normalize_embeddings=True).tolist()

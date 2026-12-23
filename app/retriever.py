@@ -1,10 +1,12 @@
+"""Embed a question and find the closest chunks."""
+
 from app.model_embedding import embed_chunks, embed_text
 from app.vector_store import build_index, search_similar
 
 
 def create_retrieval_index(chunks: list[str], model=None) -> list[dict]:
     """
-    Cree un index de retrieval a partir d'une liste de chunks texte.
+    Build a retrieval index from a list of text chunks.
     """
     embeddings = embed_chunks(chunks, model=model)
     return build_index(chunks, embeddings)
@@ -17,7 +19,7 @@ def retrieve_top_chunks(
     model=None,
 ) -> list[dict]:
     """
-    Retourne les chunks les plus pertinents pour une question.
+    Return the chunks most relevant to a question.
     """
     if not question.strip():
         return []

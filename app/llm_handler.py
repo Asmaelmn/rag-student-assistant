@@ -1,3 +1,5 @@
+"""Build prompts and call the language model."""
+
 from typing import Any
 
 try:
@@ -20,7 +22,7 @@ SYSTEM_PROMPT = (
 
 def format_context(retrieved_chunks: list[dict]) -> str:
     """
-    Transforme les resultats du retriever en bloc de contexte lisible pour le LLM.
+    Format retrieved chunks as a context block for the LLM.
     """
     if not retrieved_chunks:
         return "Aucun contexte disponible."
@@ -39,7 +41,7 @@ def format_context(retrieved_chunks: list[dict]) -> str:
 
 def build_user_prompt(question: str, retrieved_chunks: list[dict]) -> str:
     """
-    Construit le prompt utilisateur final avec contexte + question.
+    Build the user prompt from the context and the question.
     """
     context = format_context(retrieved_chunks)
     return (
@@ -61,8 +63,8 @@ def generate_answer(
     model_name: str = "gpt-4o-mini",
 ) -> str:
     """
-    Genere une reponse LLM a partir d'une question et des chunks recuperes.
-    Le client est injecte pour faciliter les tests.
+    Generate an answer with an OpenAI-compatible client.
+    The client is injected to keep the function easy to test.
     """
     if not question.strip():
         return "Question vide."
@@ -87,7 +89,7 @@ def generate_answer_ollama(
     model_name: str = "llama3.2",
 ) -> str:
     """
-    Genere une reponse LLM via Ollama (local, gratuit).
+    Generate an answer with a local Ollama model.
     """
     if not ollama:
         return "Erreur: librairie ollama non installee. Fais: pip install ollama"
@@ -95,7 +97,7 @@ def generate_answer_ollama(
     if not question.strip():
         return "Question vide."
 
-    # Verifie en amont que le modele existe localement.
+    # Check first that the model is available locally.
     try:
         available_models = ollama.list().models
         available_names = {m.model for m in available_models}
@@ -108,7 +110,7 @@ def generate_answer_ollama(
                 f"Fais: ollama pull {model_name}"
             )
     except Exception:
-        # Si cette verification echoue, chat() gerera l'erreur.
+        # If this check fails, chat() reports the error.
         pass
 
     user_prompt = build_user_prompt(question, retrieved_chunks)

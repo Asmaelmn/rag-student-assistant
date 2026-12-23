@@ -1,16 +1,17 @@
-def chunk_text_by_words(
-    text: str, chunk_size: int = 120, overlap: int = 20
-) -> list[str]:
+"""Split text into overlapping chunks."""
+
+
+def chunk_text_by_words(text: str, chunk_size: int = 120, overlap: int = 20) -> list[str]:
     """
-    Decoupe un texte en chunks de mots avec overlap.
+    Split a text into chunks of words with overlap.
 
     Args:
-        text: Texte brut a decouper.
-        chunk_size: Nombre maximal de mots par chunk.
-        overlap: Nombre de mots partages entre 2 chunks consecutifs.
+        text: Raw text to split.
+        chunk_size: Maximum number of words per chunk.
+        overlap: Number of words shared by two consecutive chunks.
 
     Returns:
-        Liste de chunks sous forme de chaines.
+        The chunks, in reading order.
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be > 0")

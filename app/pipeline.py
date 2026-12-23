@@ -1,3 +1,6 @@
+"""End-to-end RAG pipeline: PDF -> text -> chunks -> retrieval -> answer."""
+
+import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,73 +18,88 @@ try:
 except ImportError:
     _LANGCHAIN_CHROMA_AVAILABLE = False
 
+logger = logging.getLogger(__name__)
 
-def _retrieve_top_chunks_langchain_chroma(
+EMPTY_DOCUMENT_MESSAGE = "Le document est vide ou illisible."
+
+
+def _retrieve_with_chroma(
     question: str,
     chunk_items: list[dict],
     top_k: int,
     embedding_model_name: str,
     vector_store_dir: str,
 ) -> list[dict]:
-    """Retrieve chunks using LangChain + Chroma + Ollama embeddings."""
-    collection_name = f"rag_{uuid4().hex}"
+    """Retrieve chunks with LangChain, Chroma and Ollama embeddings.
 
-    embeddings = OllamaEmbeddings(model=embedding_model_name)
+    Each call uses its own temporary collection, deleted once the query is done.
+    """
     vector_store = Chroma(
-        collection_name=collection_name,
+        collection_name=f"rag_{uuid4().hex}",
         persist_directory=vector_store_dir,
-        embedding_function=embeddings,
+        embedding_function=OllamaEmbeddings(model=embedding_model_name),
     )
 
-    texts = [item["chunk"] for item in chunk_items]
-    ids = [f"chunk-{i}" for i in range(len(texts))]
-    metadatas = [
-        {
-            "source": i + 1,
-            "document": item.get("document", "Document inconnu"),
-        }
-        for i, item in enumerate(chunk_items)
-    ]
-    vector_store.add_texts(texts=texts, metadatas=metadatas, ids=ids)
-
-    retrieved: list[dict] = []
-
-    if hasattr(vector_store, "similarity_search_with_relevance_scores"):
-        docs_scores = vector_store.similarity_search_with_relevance_scores(
-            query=question,
-            k=top_k,
-        )
-        for i, (doc, score) in enumerate(docs_scores, start=1):
-            retrieved.append(
-                {
-                    "chunk": doc.page_content,
-                    "score": float(score),
-                    "source": doc.metadata.get("source", i),
-                    "document": doc.metadata.get("document", "Document inconnu"),
-                }
-            )
-    else:
-        docs_scores = vector_store.similarity_search_with_score(
-            query=question,
-            k=top_k,
-        )
-        for i, (doc, distance) in enumerate(docs_scores, start=1):
-            score = 1.0 / (1.0 + float(distance))
-            retrieved.append(
-                {
-                    "chunk": doc.page_content,
-                    "score": score,
-                    "source": doc.metadata.get("source", i),
-                    "document": doc.metadata.get("document", "Document inconnu"),
-                }
-            )
-
     try:
-        vector_store.delete_collection()
-    except Exception:
-        pass
+        vector_store.add_texts(
+            texts=[item["chunk"] for item in chunk_items],
+            metadatas=[
+                {"source": i, "document": item["document"]}
+                for i, item in enumerate(chunk_items, start=1)
+            ],
+            ids=[f"chunk-{i}" for i in range(len(chunk_items))],
+        )
+        matches = vector_store.similarity_search_with_relevance_scores(query=question, k=top_k)
+    finally:
+        try:
+            vector_store.delete_collection()
+        except Exception:
+            logger.warning("Could not delete the temporary Chroma collection", exc_info=True)
 
-    return retrieved
+    return [
+        {
+            "chunk": doc.page_content,
+            "score": float(score),
+            "source": doc.metadata["source"],
+            "document": doc.metadata["document"],
+        }
+        for doc, score in matches
+    ]
+
+
+def _retrieve_with_cosine(
+    question: str,
+    chunk_items: list[dict],
+    top_k: int,
+    embedding_model=None,
+) -> list[dict]:
+    """Retrieve chunks with the in-memory cosine index."""
+    index = create_retrieval_index([item["chunk"] for item in chunk_items], model=embedding_model)
+    matches = retrieve_top_chunks(question, index, top_k=top_k, model=embedding_model)
+    return [{**match, "document": chunk_items[match["id"]]["document"]} for match in matches]
+
+
+def _retrieve(
+    question: str,
+    chunk_items: list[dict],
+    top_k: int,
+    embedding_model,
+    use_langchain_chroma: bool,
+) -> list[dict]:
+    """Use Chroma when requested and available, otherwise the cosine index."""
+    if use_langchain_chroma and _LANGCHAIN_CHROMA_AVAILABLE:
+        try:
+            return _retrieve_with_chroma(
+                question=question,
+                chunk_items=chunk_items,
+                top_k=top_k,
+                embedding_model_name=CONFIG.ollama_embedding_model,
+                vector_store_dir=str(CONFIG.vector_store_dir),
+            )
+        except Exception:
+            logger.warning("Chroma retrieval failed, using the cosine index", exc_info=True)
+
+    return _retrieve_with_cosine(question, chunk_items, top_k, embedding_model)
 
 
 def answer_question_from_pdf(
@@ -94,34 +112,18 @@ def answer_question_from_pdf(
     overlap: int = 20,
     top_k: int = 3,
 ) -> dict:
-    """
-    Pipeline complet:
-    PDF -> texte -> chunks -> index -> retrieval -> reponse LLM.
-    """
+    """Answer a question about one PDF with an OpenAI-compatible client."""
     text = extract_full_text(pdf_path)
-    if not text.strip():
-        return {
-            "answer": "Le document est vide ou illisible.",
-            "sources": [],
-            "stats": {"chunks": 0, "retrieved": 0},
-        }
-
     chunks = chunk_text_by_words(text, chunk_size=chunk_size, overlap=overlap)
     if not chunks:
         return {
-            "answer": "Aucun chunk n'a pu etre genere.",
+            "answer": EMPTY_DOCUMENT_MESSAGE,
             "sources": [],
             "stats": {"chunks": 0, "retrieved": 0},
         }
 
     index = create_retrieval_index(chunks, model=embedding_model)
-    retrieved = retrieve_top_chunks(
-        question,
-        index,
-        top_k=top_k,
-        model=embedding_model,
-    )
-
+    retrieved = retrieve_top_chunks(question, index, top_k=top_k, model=embedding_model)
     answer = generate_answer(
         question=question,
         retrieved_chunks=retrieved,
@@ -137,26 +139,10 @@ def answer_question_from_pdf(
 
 
 def answer_question_from_pdf_ollama(
-    pdf_path: str,
-    question: str,
-    model_name: str,
-    embedding_model=None,
-    chunk_size: int = 120,
-    overlap: int = 20,
-    top_k: int = 3,
-    use_langchain_chroma: bool = True,
+    pdf_path: str, question: str, model_name: str, **kwargs
 ) -> dict:
-    """Pipeline complet Ollama-only pour un seul PDF."""
-    return answer_question_from_pdfs_ollama(
-        pdf_paths=[pdf_path],
-        question=question,
-        model_name=model_name,
-        embedding_model=embedding_model,
-        chunk_size=chunk_size,
-        overlap=overlap,
-        top_k=top_k,
-        use_langchain_chroma=use_langchain_chroma,
-    )
+    """Answer a question about one PDF with a local Ollama model."""
+    return answer_question_from_pdfs_ollama([pdf_path], question, model_name, **kwargs)
 
 
 def answer_question_from_pdfs_ollama(
@@ -171,7 +157,15 @@ def answer_question_from_pdfs_ollama(
     top_k: int = 3,
     use_langchain_chroma: bool = True,
 ) -> dict:
-    """Pipeline complet Ollama-only pour un ou plusieurs PDF."""
+    """Answer a question about one or more PDFs with a local Ollama model.
+
+    Args:
+        document_names: Display names, in the same order as ``pdf_paths``.
+        document_filter: Display names to search; all documents by default.
+
+    Returns:
+        A dictionary with the ``answer``, its ``sources`` and some ``stats``.
+    """
     if not pdf_paths:
         return {
             "answer": "Aucun document fourni.",
@@ -179,103 +173,27 @@ def answer_question_from_pdfs_ollama(
             "stats": {"documents": 0, "chunks": 0, "retrieved": 0},
         }
 
-    name_map: dict[str, str] = {}
-    if document_names and len(document_names) == len(pdf_paths):
-        for idx, pdf_path in enumerate(pdf_paths):
-            name_map[pdf_path] = document_names[idx]
+    if not document_names or len(document_names) != len(pdf_paths):
+        document_names = [Path(path).name for path in pdf_paths]
 
-    selected_docs = set(document_filter) if document_filter else None
-
-    documents: list[dict] = []
-    for pdf_path in pdf_paths:
-        display_name = name_map.get(pdf_path, Path(pdf_path).name)
-        if selected_docs is not None and display_name not in selected_docs:
+    document_count = 0
+    chunk_items: list[dict] = []
+    for path, name in zip(pdf_paths, document_names, strict=True):
+        if document_filter and name not in document_filter:
             continue
+        chunks = chunk_text_by_words(extract_full_text(path), chunk_size, overlap)
+        if chunks:
+            document_count += 1
+            chunk_items.extend({"chunk": chunk, "document": name} for chunk in chunks)
 
-        text = extract_full_text(pdf_path)
-        if not text.strip():
-            continue
-        documents.append(
-            {
-                "document": display_name,
-                "text": text,
-            }
-        )
-
-    if not documents:
+    if not chunk_items:
         return {
-            "answer": "Le document est vide ou illisible.",
+            "answer": EMPTY_DOCUMENT_MESSAGE,
             "sources": [],
             "stats": {"documents": 0, "chunks": 0, "retrieved": 0},
         }
 
-    chunk_items: list[dict] = []
-    for doc in documents:
-        chunks = chunk_text_by_words(
-            doc["text"],
-            chunk_size=chunk_size,
-            overlap=overlap,
-        )
-        for chunk in chunks:
-            chunk_items.append(
-                {
-                    "chunk": chunk,
-                    "document": doc["document"],
-                }
-            )
-
-    if not chunk_items:
-        return {
-            "answer": "Aucun chunk n'a pu etre genere.",
-            "sources": [],
-            "stats": {
-                "documents": len(documents),
-                "chunks": 0,
-                "retrieved": 0,
-            },
-        }
-
-    retrieved: list[dict]
-
-    if use_langchain_chroma and _LANGCHAIN_CHROMA_AVAILABLE:
-        try:
-            retrieved = _retrieve_top_chunks_langchain_chroma(
-                question=question,
-                chunk_items=chunk_items,
-                top_k=top_k,
-                embedding_model_name=CONFIG.ollama_embedding_model,
-                vector_store_dir=str(CONFIG.vector_store_dir),
-            )
-        except Exception:
-            raw_chunks = [item["chunk"] for item in chunk_items]
-            index = create_retrieval_index(raw_chunks, model=embedding_model)
-            retrieved = retrieve_top_chunks(
-                question,
-                index,
-                top_k=top_k,
-                model=embedding_model,
-            )
-    else:
-        raw_chunks = [item["chunk"] for item in chunk_items]
-        index = create_retrieval_index(raw_chunks, model=embedding_model)
-        retrieved = retrieve_top_chunks(
-            question,
-            index,
-            top_k=top_k,
-            model=embedding_model,
-        )
-
-    # Ajoute l'information document quand le retriever custom est utilise.
-    if retrieved and "document" not in retrieved[0]:
-        chunk_to_doc: dict[str, str] = {}
-        for item in chunk_items:
-            if item["chunk"] not in chunk_to_doc:
-                chunk_to_doc[item["chunk"]] = item["document"]
-
-        for item in retrieved:
-            chunk = item.get("chunk", "")
-            item["document"] = chunk_to_doc.get(chunk, "Document inconnu")
-
+    retrieved = _retrieve(question, chunk_items, top_k, embedding_model, use_langchain_chroma)
     answer = generate_answer_ollama(
         question=question,
         retrieved_chunks=retrieved,
@@ -286,7 +204,7 @@ def answer_question_from_pdfs_ollama(
         "answer": answer,
         "sources": retrieved,
         "stats": {
-            "documents": len(documents),
+            "documents": document_count,
             "chunks": len(chunk_items),
             "retrieved": len(retrieved),
         },

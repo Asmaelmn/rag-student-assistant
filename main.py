@@ -1,3 +1,5 @@
+"""Streamlit interface for the RAG student assistant."""
+
 import tempfile
 from pathlib import Path
 
@@ -6,14 +8,14 @@ import streamlit as st
 from app.config import CONFIG
 from app.pipeline import answer_question_from_pdfs_ollama
 
-# Configuration de la page
+# Page configuration
 st.set_page_config(
     page_title="📚 RAG Assistant",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# CSS personnalisé pour améliorer l'esthétique
+# Custom styles
 st.markdown(
     """
 <style>
@@ -45,7 +47,7 @@ st.markdown(
     .answer-box p {
         margin: 10px 0;
     }
-    /* Support pour les formules mathématiques LaTeX */
+    /* LaTeX formulas */
     .answer-box .katex {
         font-size: 1.1em;
     }
@@ -64,7 +66,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# En-tête principal
+# Header
 col1, col2, col3 = st.columns([1, 2, 1])
 with col2:
     st.markdown(
@@ -79,7 +81,7 @@ with col2:
 
 st.divider()
 
-# Sidebar pour les instructions
+# Sidebar: instructions and settings
 with st.sidebar:
     st.header("ℹ️ Guide d'utilisation")
     st.markdown(
@@ -134,7 +136,7 @@ with st.sidebar:
         step=1,
     )
 
-# Section d'entrée
+# Input
 st.markdown("### 📝 Saisie")
 col1, col2 = st.columns([1, 2], gap="medium")
 
@@ -154,7 +156,7 @@ if uploaded_files:
         "Documents à interroger",
         options=all_document_names,
         default=all_document_names,
-        help=("Tu peux cibler seulement certains PDF " "pour la question courante."),
+        help=("Tu peux cibler seulement certains PDF pour la question courante."),
     )
 
 with col2:
@@ -167,7 +169,7 @@ with col2:
 
 st.divider()
 
-# Traitement
+# Processing
 if uploaded_files and question:
     filtered_files = [
         f
@@ -189,7 +191,7 @@ if uploaded_files and question:
             temp_doc_names.append(file.name)
 
     try:
-        # Barre de progression visuelles
+        # Progress indicators
         progress_container = st.container()
         with progress_container:
             col_status = st.columns(4)
@@ -203,7 +205,7 @@ if uploaded_files and question:
             with col_status[3]:
                 st.markdown("🔄 **IA**")
 
-        # Extraction PDF
+        # Run the pipeline
         with st.spinner("📖 Extraction + indexation + recherche + IA..."):
             result = answer_question_from_pdfs_ollama(
                 pdf_paths=temp_paths,
@@ -220,7 +222,7 @@ if uploaded_files and question:
         retrieved = result.get("sources", [])
         stats = result.get("stats", {"chunks": 0, "retrieved": 0})
 
-        # Mise à jour statut
+        # Update progress
         col_status[0].markdown("✅ **PDF**")
         col_status[1].markdown("✅ **Indexation**")
         col_status[2].markdown("✅ **Recherche**")
@@ -229,22 +231,17 @@ if uploaded_files and question:
         if not retrieved and "vide" in answer.lower():
             st.error(f"❌ {answer}")
         else:
-
             st.divider()
 
-            # Affichage résultats
+            # Results
             st.markdown("### 📖 Résultats")
 
-            # Réponse principale
+            # Answer
             st.markdown("**💬 Réponse :**")
 
-            # Conteneur pour la réponse avec support LaTeX/mathématiques
             with st.container():
                 st.markdown('<div class="answer-box">', unsafe_allow_html=True)
-                # Afficher la réponse en Markdown pour supporter:
-                # - LaTeX inline: $equation$
-                # - LaTeX bloc: $$equation$$
-                # - Markdown standard
+                # Rendered as Markdown so that LaTeX formulas are displayed
                 st.write(answer)
                 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -252,7 +249,7 @@ if uploaded_files and question:
             st.markdown("**📚 Sources utilisées :**")
             if retrieved:
                 cols = st.columns(len(retrieved))
-                for idx, (col, source) in enumerate(zip(cols, retrieved)):
+                for idx, (col, source) in enumerate(zip(cols, retrieved, strict=True)):
                     with col:
                         score = source.get("score", 0.0)
                         document_name = source.get(
@@ -273,7 +270,7 @@ if uploaded_files and question:
             else:
                 st.info("Aucune source trouvée.")
 
-            # Statistiques
+            # Statistics
             st.divider()
             st.markdown("### 📊 Statistiques")
             stat_col1, stat_col2, stat_col3 = st.columns(3)
@@ -296,6 +293,5 @@ if uploaded_files and question:
         for tmp_path in temp_paths:
             Path(tmp_path).unlink(missing_ok=True)
 else:
-    # Message quand rien n'est chargé
     if not uploaded_files and not question:
         st.info("👈 Commencez par télécharger un PDF et poser une question!")
